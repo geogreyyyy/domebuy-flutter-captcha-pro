@@ -181,9 +181,8 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
     // and pan end; a later gesture must start with a fresh track.
     final durationMs = _track.last.t;
     final targetX = _sliderX;
-    final trackForVerify = List.unmodifiable(
-      List<CaptchaTrackPoint>.from(_track),
-    );
+    final List<CaptchaTrackPoint> trackForVerify =
+        List<CaptchaTrackPoint>.unmodifiable(_track);
     setState(() => _isDragging = false);
     _dragStopwatch = null;
     _dragStartPosition = null;
