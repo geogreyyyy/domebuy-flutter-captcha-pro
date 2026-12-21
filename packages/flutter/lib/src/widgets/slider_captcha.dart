@@ -136,7 +136,7 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
   }
 
   void _onDragStart(DragStartDetails details) {
-    if (_status.isNotEmpty || _loading) return;
+    if (_status.isNotEmpty || _loading || _verifying) return;
     _dragStopwatch = Stopwatch()..start();
     _dragStartPosition = details.localPosition;
     _dragStartSliderX = _sliderX;
@@ -175,8 +175,19 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
       y: lastPoint.y,
       t: math.max(elapsedMs, lastPoint.t),
     );
+
+    // Freeze this gesture's data before ending the active gesture. The
+    // request must contain only the points collected between this pan start
+    // and pan end; a later gesture must start with a fresh track.
     final durationMs = _track.last.t;
+    final targetX = _sliderX;
+    final trackForVerify = List.unmodifiable(
+      List<CaptchaTrackPoint>.from(_track),
+    );
     setState(() => _isDragging = false);
+    _dragStopwatch = null;
+    _dragStartPosition = null;
+    _track.clear();
     if (_status.isNotEmpty || _loading || _verifying || _captchaId.isEmpty)
       return;
 
@@ -189,9 +200,9 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
         BackendVerifyRequest(
           captchaId: _captchaId,
           type: 'slider',
-          target: [_sliderX],
+          target: [targetX],
           durationMs: durationMs,
-          track: List.unmodifiable(_track),
+          track: trackForVerify,
         ),
       );
       if (res.success) {
