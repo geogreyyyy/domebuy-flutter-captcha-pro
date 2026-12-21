@@ -182,7 +182,9 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
     final durationMs = _track.last.t;
     final targetX = _sliderX;
     final List<CaptchaTrackPoint> trackForVerify =
-        List<CaptchaTrackPoint>.unmodifiable(_track);
+        List<CaptchaTrackPoint>.unmodifiable(
+          List<CaptchaTrackPoint>.from(_track),
+        );
     setState(() => _isDragging = false);
     _dragStopwatch = null;
     _dragStartPosition = null;
