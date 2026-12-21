@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../core/backend.dart';
@@ -57,8 +59,13 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
   bool _loading = false;
   String _errorMsg = '';
   bool _isDragging = false;
+
   /// Guards against a second verify while one is in flight.
   bool _verifying = false;
+  Stopwatch? _dragStopwatch;
+  Offset? _dragStartPosition;
+  double _dragStartSliderX = 0;
+  final List<CaptchaTrackPoint> _track = [];
 
   /// Cached image providers.
   ///
@@ -83,6 +90,11 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
       _errorMsg = '';
       _status = '';
       _sliderX = 0;
+      _isDragging = false;
+      _dragStopwatch?.stop();
+      _dragStopwatch = null;
+      _dragStartPosition = null;
+      _track.clear();
     });
     try {
       final res = await fetchCaptcha(
@@ -108,7 +120,9 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
         }
         if ((d.sliderImage ?? '') != _sliderImage) {
           _sliderImage = d.sliderImage ?? '';
-          _sliderProvider = _sliderImage.isEmpty ? null : resolveCaptchaImage(_sliderImage);
+          _sliderProvider = _sliderImage.isEmpty
+              ? null
+              : resolveCaptchaImage(_sliderImage);
         }
         _sliderY = d.sliderY ?? 0;
       });
@@ -121,23 +135,51 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
     }
   }
 
-  void _onDragStart(DragStartDetails _) {
+  void _onDragStart(DragStartDetails details) {
     if (_status.isNotEmpty || _loading) return;
+    _dragStopwatch = Stopwatch()..start();
+    _dragStartPosition = details.localPosition;
+    _dragStartSliderX = _sliderX;
+    _track
+      ..clear()
+      ..add(const CaptchaTrackPoint(x: 0, y: 0, t: 0));
     setState(() => _isDragging = true);
   }
 
   void _onDragUpdate(DragUpdateDetails d) {
     if (!_isDragging) return;
     final maxX = widget.width - widget.sliderWidth;
+    final start = _dragStartPosition ?? d.localPosition;
+    final elapsed = _dragStopwatch?.elapsedMilliseconds ?? 0;
+    double sliderX;
     setState(() {
-      _sliderX = (_sliderX + d.delta.dx).clamp(0.0, maxX);
+      sliderX = (_sliderX + d.delta.dx).clamp(0.0, maxX).toDouble();
+      _sliderX = sliderX;
     });
+    _addTrackPoint(
+      x: sliderX - _dragStartSliderX,
+      y: d.localPosition.dy - start.dy,
+      t: elapsed,
+    );
   }
 
   Future<void> _onDragEnd(DragEndDetails _) async {
     if (!_isDragging) return;
+    final stopwatch = _dragStopwatch;
+    stopwatch?.stop();
+    final elapsedMs = stopwatch?.elapsedMilliseconds ?? 0;
+    final lastPoint = _track.isEmpty
+        ? const CaptchaTrackPoint(x: 0, y: 0, t: 0)
+        : _track.last;
+    _addTrackPoint(
+      x: _sliderX - _dragStartSliderX,
+      y: lastPoint.y,
+      t: math.max(elapsedMs, lastPoint.t),
+    );
+    final durationMs = _track.last.t;
     setState(() => _isDragging = false);
-    if (_status.isNotEmpty || _loading || _verifying || _captchaId.isEmpty) return;
+    if (_status.isNotEmpty || _loading || _verifying || _captchaId.isEmpty)
+      return;
 
     // Deliberately not setting `_loading` here: it also hides the slider piece
     // (`!_loading`), so the piece would blink out the instant the drag ends.
@@ -149,6 +191,8 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
           captchaId: _captchaId,
           type: 'slider',
           target: [_sliderX],
+          durationMs: durationMs,
+          track: List.unmodifiable(_track),
         ),
       );
       if (res.success) {
@@ -167,6 +211,21 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
     } finally {
       _verifying = false;
     }
+  }
+
+  void _addTrackPoint({required double x, required double y, required int t}) {
+    final point = CaptchaTrackPoint(
+      x: x.clamp(0.0, double.infinity).toDouble(),
+      y: y,
+      t: math.max(0, t),
+    );
+    if (_track.isNotEmpty &&
+        _track.last.x == point.x &&
+        _track.last.y == point.y &&
+        _track.last.t == point.t) {
+      return;
+    }
+    _track.add(point);
   }
 
   void _scheduleReload() {
@@ -250,11 +309,7 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
                 ),
               ),
             if (widget.showRefresh && !_loading)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: _buildRefreshButton(),
-              ),
+              Positioned(top: 8, right: 8, child: _buildRefreshButton()),
             if (_status.isNotEmpty) _buildStatusOverlay(),
           ],
         ),
@@ -306,54 +361,54 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
         liveRegion: true,
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0.0, end: 1.0),
-        duration: const Duration(milliseconds: 200),
-        builder: (context, v, child) {
-          return Opacity(
-            opacity: v,
-            child: Transform.scale(scale: 0.9 + 0.1 * v, child: child),
-          );
-        },
-        child: Container(
-          color: CaptchaColorScheme.of(context).statusOverlayBg,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: success
-                      ? CaptchaColorScheme.of(context).successIconBg
-                      : CaptchaColorScheme.of(context).failIconBg,
-                ),
-                child: Center(
-                  // 32x32 circle, fixed. Locked against text scaling so the
-                  // glyph stays centred instead of drifting under a scaled font.
-                  child: MediaQuery.withNoTextScaling(
-                    child: Icon(
-                      success ? Icons.check : Icons.close,
-                      size: 18,
-                      color: Colors.white,
+          duration: const Duration(milliseconds: 200),
+          builder: (context, v, child) {
+            return Opacity(
+              opacity: v,
+              child: Transform.scale(scale: 0.9 + 0.1 * v, child: child),
+            );
+          },
+          child: Container(
+            color: CaptchaColorScheme.of(context).statusOverlayBg,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: success
+                        ? CaptchaColorScheme.of(context).successIconBg
+                        : CaptchaColorScheme.of(context).failIconBg,
+                  ),
+                  child: Center(
+                    // 32x32 circle, fixed. Locked against text scaling so the
+                    // glyph stays centred instead of drifting under a scaled font.
+                    child: MediaQuery.withNoTextScaling(
+                      child: Icon(
+                        success ? Icons.check : Icons.close,
+                        size: 18,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                success ? t('slider_success') : t('slider_fail'),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: success
-                      ? CaptchaColorScheme.of(context).successText
-                      : CaptchaColorScheme.of(context).failText,
+                const SizedBox(height: 8),
+                Text(
+                  success ? t('slider_success') : t('slider_fail'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: success
+                        ? CaptchaColorScheme.of(context).successText
+                        : CaptchaColorScheme.of(context).failText,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -368,16 +423,19 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
         borderRadius: BorderRadius.circular(8),
       ),
       child: GestureDetector(
-        onHorizontalDragStart: _onDragStart,
-        onHorizontalDragUpdate: _onDragUpdate,
-        onHorizontalDragEnd: _onDragEnd,
+        onPanStart: _onDragStart,
+        onPanUpdate: _onDragUpdate,
+        onPanEnd: _onDragEnd,
         child: Stack(
           fit: StackFit.expand,
           children: [
             Center(
               child: Text(
                 t('slider_hint'),
-                style: TextStyle(color: CaptchaColorScheme.of(context).sliderHintText, fontSize: 14),
+                style: TextStyle(
+                  color: CaptchaColorScheme.of(context).sliderHintText,
+                  fontSize: 14,
+                ),
               ),
             ),
             Positioned(
@@ -392,7 +450,9 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
                   width: widget.sliderWidth,
                   decoration: BoxDecoration(
                     color: scheme.sliderThumbBg,
-                    border: Border.all(color: CaptchaColorScheme.of(context).sliderThumbBorder),
+                    border: Border.all(
+                      color: CaptchaColorScheme.of(context).sliderThumbBorder,
+                    ),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Center(

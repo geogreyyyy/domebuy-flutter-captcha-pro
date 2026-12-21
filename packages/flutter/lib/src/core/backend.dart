@@ -29,12 +29,12 @@ class BackendConfig {
 }
 
 /// Custom captcha-fetch function signature.
-typedef FetchCaptchaFn = Future<BackendCaptchaResponse> Function(
-    BackendCaptchaParams params);
+typedef FetchCaptchaFn =
+    Future<BackendCaptchaResponse> Function(BackendCaptchaParams params);
 
 /// Custom captcha-verify function signature.
-typedef VerifyCaptchaFn = Future<BackendVerifyResponse> Function(
-    BackendVerifyRequest data);
+typedef VerifyCaptchaFn =
+    Future<BackendVerifyResponse> Function(BackendVerifyRequest data);
 
 /// getCaptcha request params.
 class BackendCaptchaParams {
@@ -71,6 +71,20 @@ class CaptchaPoint {
   final double y;
   const CaptchaPoint(this.x, this.y);
   Map<String, dynamic> toJson() => {'x': x, 'y': y};
+}
+
+/// A point in a slider gesture trajectory.
+///
+/// Coordinates are relative to the position where the gesture started and
+/// [t] is the elapsed time in milliseconds from that point.
+class CaptchaTrackPoint {
+  final double x;
+  final double y;
+  final int t;
+
+  const CaptchaTrackPoint({required this.x, required this.y, required this.t});
+
+  Map<String, dynamic> toJson() => {'x': x, 'y': y, 't': t};
 }
 
 /// getCaptcha response `data` payload.
@@ -125,7 +139,11 @@ class BackendCaptchaResponse {
   final BackendCaptchaData? data;
   final String? message;
 
-  const BackendCaptchaResponse({required this.success, this.data, this.message});
+  const BackendCaptchaResponse({
+    required this.success,
+    this.data,
+    this.message,
+  });
 
   factory BackendCaptchaResponse.fromJson(Map<String, dynamic> json) {
     return BackendCaptchaResponse(
@@ -145,20 +163,29 @@ class BackendVerifyRequest {
 
   /// `[sliderX]` for slider; `[CaptchaPoint(x,y), ...]` for click.
   final List<dynamic> target;
+  final int? durationMs;
+  final List<CaptchaTrackPoint>? track;
 
   const BackendVerifyRequest({
     required this.captchaId,
     required this.type,
     required this.target,
+    this.durationMs,
+    this.track,
   });
 
-  Map<String, dynamic> toJson() => {
-        'captchaId': captchaId,
-        'type': type,
-        'target': target
-            .map((t) => t is CaptchaPoint ? t.toJson() : t)
-            .toList(),
-      };
+  Map<String, dynamic> toJson() {
+    final json = <String, dynamic>{
+      'captchaId': captchaId,
+      'type': type,
+      'target': target.map((t) => t is CaptchaPoint ? t.toJson() : t).toList(),
+    };
+    if (durationMs != null) json['durationMs'] = durationMs;
+    if (track != null) {
+      json['track'] = track!.map((point) => point.toJson()).toList();
+    }
+    return json;
+  }
 }
 
 /// verify response `data` payload.
@@ -181,7 +208,8 @@ class BackendVerifyResponse {
       message: json['message'] as String?,
       data: json['data'] is Map<String, dynamic>
           ? BackendVerifyData(
-              (json['data']['verifiedAt'] as num?)?.toInt() ?? 0)
+              (json['data']['verifiedAt'] as num?)?.toInt() ?? 0,
+            )
           : null,
     );
   }
