@@ -151,9 +151,8 @@ class _SliderCaptchaState extends State<SliderCaptcha> {
     final maxX = widget.width - widget.sliderWidth;
     final start = _dragStartPosition ?? d.localPosition;
     final elapsed = _dragStopwatch?.elapsedMilliseconds ?? 0;
-    double sliderX;
+    final sliderX = (_sliderX + d.delta.dx).clamp(0.0, maxX).toDouble();
     setState(() {
-      sliderX = (_sliderX + d.delta.dx).clamp(0.0, maxX).toDouble();
       _sliderX = sliderX;
     });
     _addTrackPoint(
