@@ -31,7 +31,7 @@
     "@tarojs/taro": "^4.2.0",
     "@types/node": "^24.13.3",
     "@types/react": "^18.3.31",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^6.3.1",
     "@vitejs/plugin-vue": "^5.2.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
